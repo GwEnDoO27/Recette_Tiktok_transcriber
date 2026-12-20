@@ -3,6 +3,7 @@ from typing import Optional
 import requests  # type: ignore
 from pydantic import ValidationError
 
+from internals.core.grounding import ground
 from internals.core.recipe import Recipe, RecipeError, TransientError
 
 TIMEOUT = (5, 600)
@@ -28,6 +29,7 @@ RÈGLES D'EXTRACTION:
    - Standardise les quantités: g, kg, ml, L, c. à soupe, c. à café
    - Conserve "une pincée", "un peu de", "au goût" si mentionné
    - "quantity" contient la quantité et l'unité (ex: "200 g de", "3", "1 c. à soupe de"), "name" l'ingrédient seul
+   - Reprends toutes les quantités de la description, même "1 citron" ("quantity": "1", "name": "citron")
    - Si la quantité n'est pas donnée: "quantity" vaut null. Ne l'invente JAMAIS
    - Regroupe les ingrédients identiques
 
@@ -50,8 +52,8 @@ FORMAT DE SORTIE (exemple fictif, n'en reprends aucun contenu):
 {
     "title": "Cookies au chocolat",
     "category": "Dessert",
-    "servings": "12 cookies",
-    "prep_time": "15 min",
+    "servings": null,
+    "prep_time": null,
     "cook_time": "12 min",
     "difficulty": "Facile",
     "ingredients": [
@@ -113,7 +115,8 @@ class OllamaClient:
 
         answer = self._generate(prompt, model, Recipe.model_json_schema())
         try:
-            return Recipe.model_validate_json(answer)
+            recipe = Recipe.model_validate_json(answer)
         except ValidationError as e:
             print(f"Réponse du LLM refusée: {e}")
             raise RecipeError("Aucune recette exploitable dans cette vidéo.")
+        return ground(recipe, f"{description}\n{transcription}")
