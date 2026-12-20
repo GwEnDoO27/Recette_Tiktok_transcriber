@@ -1,5 +1,5 @@
 import re
-from urllib.request import urlopen
+from urllib.request import urlopen, Request
 from typing import Dict, List
 
 from recipe_scrapers import scrape_html
@@ -143,7 +143,12 @@ class RecipbyWebsite:
 
     @staticmethod
     def extract_from_website(url):
-        html = urlopen(url).read().decode("utf-8")
+        # Créer une requête avec un User-Agent pour éviter les erreurs 403
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36'
+        }
+        req = Request(url, headers=headers)
+        html = urlopen(req).read().decode("utf-8")
 
         # Essayer d'abord avec recipe-scrapers
         try:
