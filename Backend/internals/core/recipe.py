@@ -1,0 +1,57 @@
+"""Modèle d'une recette et erreurs du traitement."""
+
+from typing import List, Optional
+
+from pydantic import BaseModel, field_validator
+
+
+class RecipeError(Exception):
+    """Échec définitif ; le message est montré à l'utilisateur."""
+
+
+class TransientError(Exception):
+    """Échec passager : le job mérite une nouvelle tentative."""
+
+
+class Ingredient(BaseModel):
+    name: str
+    # None : quantité non précisée. "" : quantité déjà incluse dans le nom.
+    quantity: Optional[str]
+
+
+class Recipe(BaseModel):
+    # Les contrôles ci-dessous sont volontairement absents du schéma JSON :
+    # imposer une liste non vide au LLM le pousserait à inventer une recette.
+    title: str
+    category: Optional[str] = None
+    servings: Optional[str] = None
+    prep_time: Optional[str] = None
+    cook_time: Optional[str] = None
+    difficulty: Optional[str] = None
+    ingredients: List[Ingredient]
+    steps: List[str]
+    tips: List[str] = []
+
+    @field_validator("title")
+    @classmethod
+    def _title(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("titre vide")
+        return value
+
+    @field_validator("ingredients")
+    @classmethod
+    def _ingredients(cls, value: List[Ingredient]) -> List[Ingredient]:
+        value = [i for i in value if i.name.strip()]
+        if not value:
+            raise ValueError("aucun ingrédient")
+        return value
+
+    @field_validator("steps")
+    @classmethod
+    def _steps(cls, value: List[str]) -> List[str]:
+        value = [step.strip() for step in value if step.strip()]
+        if not value:
+            raise ValueError("aucune étape")
+        return value

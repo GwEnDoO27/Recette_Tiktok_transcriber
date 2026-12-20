@@ -1,23 +1,29 @@
 import re
-from urllib.request import urlopen, Request
-from typing import Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
-from recipe_scrapers import scrape_html
 from bs4 import BeautifulSoup
+from pydantic import ValidationError
+from recipe_scrapers import scrape_html
+
+from internals.core.Downloading.safe_http import fetch_public
+from internals.core.recipe import Ingredient, Recipe, RecipeError
+
+
+def _optional(read: Callable[[], Any]) -> Optional[str]:
+    """recipe-scrapers lève une exception pour chaque champ absent."""
+    try:
+        value = read()
+    except Exception:
+        return None
+    return str(value) if value else None
+
+
+def _minutes(read: Callable[[], Any]) -> Optional[str]:
+    value = _optional(read)
+    return f"{value} min" if value else None
+
 
 class RecipbyWebsite:
-    @staticmethod
-    def verify_if_url_is_good(url):
-        tiktok_pattern = r"https?://((?:vm|vt|www)\.)?tiktok\.com/.*"
-        instagram_pattern = (
-            r"https?://(www\.)?instagram\.com/(p|reel|reels|tv)/[\w-]+/?"
-        )
-
-        if re.match(instagram_pattern, url) or re.match(tiktok_pattern, url):
-            return False
-        else:
-            return True
-
     @staticmethod
     def _fallback_parser(html: str, url: str) -> Dict:
         """
@@ -46,8 +52,8 @@ class RecipbyWebsite:
                     break
             else:
                 element = soup.find(tag, attrs)
-                if element and element.get_text(strip=True):
-                    title = element.get_text(strip=True)
+                if element and element.get_text(' ', strip=True):
+                    title = element.get_text(' ', strip=True)
                     break
 
         # Extraire les ingrédients
@@ -70,7 +76,7 @@ class RecipbyWebsite:
                 items = element.find_all('li', recursive=False)
                 if items:
                     for item in items:
-                        text = item.get_text(strip=True)
+                        text = item.get_text(' ', strip=True)
                         # Nettoyer les espaces multiples
                         text = ' '.join(text.split())
                         if text and len(text) > 2:
@@ -79,7 +85,7 @@ class RecipbyWebsite:
                         break
 
         # Extraire les instructions
-        instructions = "Instructions non disponibles"
+        instructions: List[str] = []
 
         # Stratégies de recherche des instructions
         instruction_patterns = [
@@ -103,12 +109,12 @@ class RecipbyWebsite:
                 if elements:
                     steps = []
                     for elem in elements:
-                        text = elem.get_text(strip=True)
-                        # Enlever le numéro d'étape au début (ex: "1Préparation..." -> "Préparation...")
-                        text = re.sub(r'^\d+', '', text)
+                        text = elem.get_text(' ', strip=True)
+                        # Enlever le numéro d'étape au début (ex: "1 Préparation..." -> "Préparation...")
+                        text = re.sub(r'^\d+\s*(?=[A-ZÀ-Ý])', '', text)
                         steps.append(text)
                     if steps:
-                        instructions = '\n'.join([f"{i+1}. {step}" for i, step in enumerate(steps)])
+                        instructions = steps
                         break
             else:
                 element = soup.find(tag, attrs)
@@ -117,8 +123,7 @@ class RecipbyWebsite:
                     if tag in ['ol', 'ul']:
                         steps = element.find_all('li')
                         if steps:
-                            instructions = '\n'.join([f"{i+1}. {step.get_text(strip=True)}"
-                                                     for i, step in enumerate(steps)])
+                            instructions = [step.get_text(' ', strip=True) for step in steps]
                             break
                     else:
                         # Rechercher des listes à l'intérieur de la div
@@ -127,39 +132,45 @@ class RecipbyWebsite:
                             all_steps = []
                             for lst in lists:
                                 steps = lst.find_all('li')
-                                all_steps.extend([step.get_text(strip=True) for step in steps])
+                                all_steps.extend([step.get_text(' ', strip=True) for step in steps])
                             if all_steps:
-                                instructions = '\n'.join([f"{i+1}. {step}"
-                                                         for i, step in enumerate(all_steps)])
+                                instructions = all_steps
                                 break
                         else:
                             # Sinon prendre tout le texte
-                            text = element.get_text(strip=True)
+                            text = element.get_text(' ', strip=True)
                             if len(text) > 50:  # Au moins 50 caractères pour être valide
-                                instructions = text
+                                instructions = [text]
                                 break
 
-        return {"title": title, "instruction": instructions, "ingredients": ingredients}
+        return {"title": title, "steps": instructions, "ingredients": ingredients}
 
     @staticmethod
-    def extract_from_website(url):
-        # Créer une requête avec un User-Agent pour éviter les erreurs 403
-        headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36'
+    def _scrape(html: str, url: str) -> Dict:
+        scraper = scrape_html(html, org_url=url, supported_only=False)
+        return {
+            "title": scraper.title(),
+            "ingredients": scraper.ingredients(),
+            "steps": scraper.instructions_list(),
+            "category": _optional(scraper.category),
+            "servings": _optional(scraper.yields),
+            "prep_time": _minutes(scraper.prep_time),
+            "cook_time": _minutes(scraper.cook_time),
         }
-        req = Request(url, headers=headers)
-        html = urlopen(req).read().decode("utf-8")
 
-        # Essayer d'abord avec recipe-scrapers
-        try:
-            scraper = scrape_html(html, org_url=url)
-            return {
-                "title": scraper.title(),
-                "instruction": scraper.instructions(),
-                "ingredients": scraper.ingredients()
-            }
-        except Exception as e:
-            # Si recipe-scrapers échoue, utiliser le parser de secours
-            print(f"recipe-scrapers failed for {url}: {str(e)}")
-            print("Using fallback HTML parser...")
-            return RecipbyWebsite._fallback_parser(html, url)
+    @staticmethod
+    def extract_from_website(url: str) -> Recipe:
+        url, html = fetch_public(url)
+        # recipe-scrapers d'abord, puis le parser de secours
+        for read in (RecipbyWebsite._scrape, RecipbyWebsite._fallback_parser):
+            try:
+                data = read(html, url)
+                data["ingredients"] = [
+                    Ingredient(name=text, quantity="") for text in data["ingredients"]
+                ]
+                return Recipe(**data)
+            except ValidationError:
+                print(f"{read.__name__}: recette incomplète pour {url}")
+            except Exception as e:
+                print(f"{read.__name__}: échec pour {url}: {e}")
+        raise RecipeError("Aucune recette trouvée sur cette page.")

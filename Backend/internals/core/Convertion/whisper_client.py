@@ -1,54 +1,27 @@
 import os
-from typing import Optional
 
 import requests  # type: ignore
+
+from internals.core.recipe import TransientError
+
+# Large : au premier lancement, le service télécharge son modèle.
+TIMEOUT = (5, 1800)
 
 
 class WhisperClient:
     def __init__(self, base_url: str = "http://localhost:9000"):
-        self.base_url = base_url
         self.api_transcribe = f"{base_url}/transcribe"
-        self.api_health = f"{base_url}/health"
 
-    def check_connection(self) -> bool:
+    def transcribe(self, audio_path: str) -> str:
+        """Envoie un fichier audio au service Whisper et renvoie le texte."""
         try:
-            response = requests.get(self.api_health, timeout=5)
-            return response.status_code == 200
-        except requests.exceptions.RequestException:
-            return False
-
-    def transcribe(self, audio_path: str, language: Optional[str] = None) -> Optional[str]:
-        """
-        Send audio file to external Whisper service for transcription.
-
-        Args:
-            audio_path: Path to audio file
-            language: Optional language code (None for auto-detect)
-
-        Returns:
-            Transcribed text or None on failure
-        """
-        try:
-            params = {}
-            if language:
-                params["language"] = language
-
             with open(audio_path, "rb") as f:
                 files = {"file": (os.path.basename(audio_path), f, "audio/wav")}
-                response = requests.post(
-                    self.api_transcribe,
-                    files=files,
-                    params=params,
-                    timeout=300,
-                )
-
-            if response.status_code == 200:
-                data = response.json()
-                return data.get("text", "").strip()
-            else:
-                print(f"  ✗ Whisper service error: status {response.status_code}")
-                return None
-
-        except requests.exceptions.RequestException as e:
-            print(f"  ✗ Whisper connection error: {e}")
-            return None
+                response = requests.post(self.api_transcribe, files=files, timeout=TIMEOUT)
+            if response.status_code != 200:
+                print(f"Whisper: status {response.status_code}")
+                raise TransientError("La transcription a échoué.")
+            return response.json().get("text", "").strip()
+        except requests.RequestException as e:
+            print(f"Whisper: {e}")
+            raise TransientError("Le service de transcription ne répond pas.")
