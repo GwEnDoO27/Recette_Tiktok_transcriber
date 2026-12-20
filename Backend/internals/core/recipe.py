@@ -2,7 +2,7 @@
 
 from typing import List, Optional
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class RecipeError(Exception):
@@ -19,7 +19,14 @@ class Ingredient(BaseModel):
     quantity: Optional[str]
 
 
+def _require_all(schema: dict) -> None:
+    """Oblige le LLM à se prononcer sur chaque champ, quitte à répondre null."""
+    schema["required"] = list(schema["properties"])
+
+
 class Recipe(BaseModel):
+    model_config = ConfigDict(json_schema_extra=_require_all)
+
     # Les contrôles ci-dessous sont volontairement absents du schéma JSON :
     # imposer une liste non vide au LLM le pousserait à inventer une recette.
     title: str
