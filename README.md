@@ -1,42 +1,34 @@
 # Recipe Transcriber - TikTok, Instagram & Web
 
-Application web qui extrait automatiquement des recettes de cuisine depuis des vidéos TikTok/Instagram ou des sites de recettes. Elle télécharge la vidéo, transcrit l'audio via Whisper, puis utilise un LLM local (Ollama) pour structurer la recette.
+Partage une vidéo de cuisine (TikTok, Instagram) ou une page de recette depuis ton iPhone, et retrouve la recette écrite dans Obsidian. Tout tourne chez toi : transcription par Whisper, mise en forme par un LLM local (Ollama).
 
-## Architecture
+## Fonctionnement
 
 ```
-┌──────────────────────────────────────────────────────────┐
-│                 Docker Compose (TST-Net)                 │
-│                                                          │
-│  ┌──────────────┐  ┌──────────────┐  ┌───────────────┐   │
-│  │   Frontend   │  │   Backend    │  │    Whisper    │   │
-│  │   Next.js    │  │   FastAPI    │  │   GPU Service │   │
-│  │  :60802      │  │  :60801      │  │  :9000 (int.) │   │
-│  └──────────────┘  └──────┬───────┘  └───────────────┘   │
-│                           │                              │
-└───────────────────────────┼──────────────────────────────┘
-                            │
-                   ┌────────▼────────┐
-                   │  Ollama (host)  │
-                   │    :11434       │
-                   └─────────────────┘
+iPhone : raccourci « Envoyer recette »
+   │  POST /api/recipes          (réponse immédiate)
+   ▼
+Backend ── file d'attente SQLite ── un job à la fois
+   │   ├─ vidéo : yt-dlp ─► Whisper (GPU) ─► Ollama
+   │   └─ site  : recipe-scrapers
+   ▼
+Boîte de réception
+   ▲  GET /api/inbox, puis acquittement
+   │
+iPhone : automatisation « À l'ouverture d'Obsidian » ─► coffre iCloud
 ```
 
-| Service    | Techno                          | Port  | Rôle                                    |
-|------------|---------------------------------|-------|-----------------------------------------|
-| Backend    | FastAPI (Python 3.12)           | 60801 | API, téléchargement, orchestration      |
-| Frontend   | Next.js 15 / React 19 / Tailwind| 60802 | Interface utilisateur                   |
-| Whisper    | OpenAI Whisper + CUDA 11.8      | 9000  | Transcription audio (GPU)               |
-| Ollama     | gemma3:latest (configurable)    | 11434 | Extraction structurée de la recette     |
+| Service  | Techno                     | Port         | Rôle                                   |
+|----------|----------------------------|--------------|----------------------------------------|
+| Backend  | FastAPI (Python 3.12)      | 60801        | API, file d'attente, téléchargement    |
+| Whisper  | OpenAI Whisper + CUDA 11.8 | 9000 interne | Transcription audio (GPU)              |
+| Ollama   | gemma3 (configurable)      | 11434 (hôte) | Extraction structurée de la recette    |
+| Frontend | Next.js                    | 60802        | Maquette, non démarrée par défaut      |
 
-## Fonctionnalités
-
-- Téléchargement de vidéos TikTok et Instagram (via yt-dlp)
-- Scraping de sites de recettes (journaldesfemmes.fr, marmiton, etc.)
-- Transcription audio par Whisper avec gestion GPU (chargement/déchargement du modèle)
-- Extraction de recettes structurées (titre, ingrédients, étapes, temps, difficulté)
-- File d'attente de jobs avec suivi de progression en temps réel
-- Interface web glassmorphism avec copie en un clic
+- Une recette acceptée survit aux redémarrages et reste disponible jusqu'à son acquittement.
+- Un lien déjà traité est renvoyé sans nouveau traitement. Un échec renvoyé est retenté.
+- La description de la vidéo est utilisée en plus de l'audio, ou seule si la vidéo est muette.
+- Une quantité, une durée ou un nombre de portions absents ne sont pas inventés.
 
 ## Prérequis
 
@@ -66,111 +58,115 @@ cd Recette_Tiktok_transcriber
 Créer le fichier `Backend/.env` :
 
 ```env
-ALLOWED_ORIGINS=["http://localhost"]
-APP_CONFIG_TITLE="TikTok to recipes"
-APP_CONFIG_DESCRITPION="Api qui converti un tiktok cuisine en recette utilisable"
-APP_CONFIG_VERSION="0.1.0"
-CORS_ALLOW_METHODS=["POST", "GET"]
-WHISPER_MODEL="medium"
+API_KEY=une-longue-cle-aleatoire
 OLLAMA_MODEL_PRIMARY="gemma3:latest"
-OLLAMA_BASE_URL="http://host.docker.internal:11434"
-WHISPER_BASE_URL="http://whisper:9000"
 ```
+
+Générer une clé : `openssl rand -hex 32`. Sans `API_KEY`, le backend refuse de démarrer.
 
 ### 3. Lancer avec Docker Compose
 
 ```bash
-docker compose up --build
+docker compose up -d --build
 ```
 
-Au premier lancement, le service Whisper télécharge le modèle (~1.5 Go pour `medium`). Le healthcheck a un `start_period` de 120s pour laisser le temps au téléchargement.
+À la première vidéo, Whisper télécharge son modèle (~1,5 Go pour `medium`) : elle prend donc plus de temps.
 
-### 4. Accéder à l'application
+Après une mise à jour de TikTok ou d'Instagram, si les téléchargements échouent, mettre yt-dlp à jour :
 
-- **Interface web** : http://localhost:60802
-- **API backend** : http://localhost:60801
-- **Documentation API** : http://localhost:60801/docs
+```bash
+docker compose build --no-cache backend && docker compose up -d backend
+```
 
-## Utilisation
+## Configurer l'iPhone
 
-1. Ouvrir http://localhost:60802
-2. Se connecter
-3. Coller l'URL d'une vidéo TikTok, Instagram ou d'un site de recettes
-4. Cliquer sur "Transcrire"
-5. Suivre la progression en temps réel
-6. Copier la recette formatée
+Remplacer `https://ADRESSE` par l'adresse HTTPS du backend (port 60801), et `CLE` par la valeur de `API_KEY`. Les noms des actions peuvent varier selon la version d'iOS.
 
-## API Endpoints
+### 0. Vérifier l'accès au coffre
 
-### Web UI
+1. Créer un dossier `Recettes` dans le coffre Obsidian.
+2. Nouveau raccourci : **Texte** (`# Test`) → **Définir le nom** (`Test.md`) → **Enregistrer le fichier**, « Demander où enregistrer » désactivé, dossier `Recettes` du coffre, remplacement désactivé.
+3. Le lancer deux fois : la note doit apparaître dans Obsidian, et le second lancement ne doit pas l'écraser.
 
-| Méthode  | Route                           | Description                    |
-|----------|---------------------------------|--------------------------------|
-| `POST`   | `/api/web/submit`               | Soumettre une URL              |
-| `GET`    | `/api/web/job/{user_id}/{job_id}` | Statut d'un job              |
-| `GET`    | `/api/web/jobs/{user_id}`       | Liste des jobs d'un utilisateur|
-| `DELETE` | `/api/web/job/{user_id}/{job_id}` | Supprimer un job             |
-| `GET`    | `/api/web/stats`                | Statistiques globales          |
+Si le dossier du coffre n'est pas sélectionnable, voir « Solution de repli » ci-dessous.
 
-### Direct API
+### 1. Raccourci « Envoyer recette »
 
-| Méthode  | Route                | Description                       |
-|----------|----------------------|-----------------------------------|
-| `POST`   | `/api/sptotxt`       | Soumettre une vidéo (retourne job_id) |
-| `GET`    | `/api/status/{job_id}` | Vérifier le statut d'un job     |
-| `GET`    | `/api/health`        | Health check                      |
+1. Dans les détails du raccourci, activer **Afficher dans la feuille de partage**, pour les URL et le texte.
+2. **Obtenir le contenu de l'URL** : `https://ADRESSE/api/recipes`
+   - Méthode `POST`, en-tête `X-API-Key` = `CLE`
+   - Corps JSON : `link` (texte) = Entrée de raccourci
+3. **Obtenir la valeur du dictionnaire** : clé `status`.
+4. **Si** cette valeur existe : **Afficher la notification** « Recette envoyée ». **Sinon** : « Envoi refusé ».
+
+### 2. Raccourci « Recevoir recettes »
+
+1. **Obtenir le contenu de l'URL** : `https://ADRESSE/api/inbox`, méthode `GET`, en-tête `X-API-Key` = `CLE`.
+2. **Obtenir la valeur du dictionnaire** : clé `items`.
+3. **Répéter avec chaque élément** :
+   1. Lire la valeur `kind` de l'élément.
+   2. **Si** `kind` est `recipe` :
+      - lire `markdown` et le placer dans une action **Texte** ;
+      - **Définir le nom** avec la valeur `filename` ;
+      - **Enregistrer le fichier** dans le dossier `Recettes`, sans demander et sans remplacer.
+   3. **Sinon** : **Afficher la notification** avec la valeur `message`.
+   4. Lire `id`, puis **Obtenir le contenu de l'URL** : `https://ADRESSE/api/inbox/ID/ack`, méthode `POST`, même en-tête.
+
+L'acquittement vient en dernier : si le raccourci est coupé, la recette sera proposée de nouveau.
+
+### 3. Automatisation
+
+Dans Raccourcis → **Automatisation** → **App** → Obsidian → **Est ouverte** → **Exécuter immédiatement**, lancer « Recevoir recettes ».
+
+### Solution de repli
+
+Si **Enregistrer le fichier** ne peut pas viser le coffre, le remplacer par **Ouvrir l'URL** :
+
+```
+obsidian://new?vault=COFFRE&file=Recettes/NOM&content=CONTENU
+```
+
+`NOM` (`filename` sans `.md`) et `CONTENU` (`markdown`) doivent passer par l'action **Encoder l'URL**.
+
+### Ancien raccourci
+
+Il continue de fonctionner avec `/api/sptotxt` et `/api/status/{job_id}`, à condition d'ajouter l'en-tête `X-API-Key` à ses deux requêtes.
+
+## API
+
+Toutes les routes exigent l'en-tête `X-API-Key`, sauf `/api/health`.
+
+| Méthode | Route                    | Description                                  |
+|---------|--------------------------|----------------------------------------------|
+| `POST`  | `/api/recipes`           | Envoyer un lien (`{"link": "..."}`)          |
+| `GET`   | `/api/inbox`             | Recettes prêtes et échecs non acquittés      |
+| `POST`  | `/api/inbox/{id}/ack`    | Acquitter un élément                         |
+| `GET`   | `/api/health`            | État du service                              |
+| `POST`  | `/api/sptotxt`           | Ancien raccourci : envoyer un lien           |
+| `GET`   | `/api/status/{job_id}`   | Ancien raccourci : suivre un job             |
+
+## Tests
+
+```bash
+cd Backend && pip install -r requirements-dev.txt && python -m pytest
+cd ../Whisper && python -m pytest tests   # mêmes dépendances, plus python-multipart
+```
 
 ## Structure du projet
 
 ```
 .
 ├── Backend/
-│   ├── main.py                        # Point d'entrée FastAPI
-│   ├── requirements.txt
-│   ├── dockerfile.backend
-│   ├── .env
-│   ├── routers/
-│   │   ├── health.py                  # Health check
-│   │   ├── recipes.py                 # API directe
-│   │   └── web.py                     # API pour le frontend
-│   └── internals/
-│       ├── core/
-│       │   ├── Convertion/            # Transcription audio
-│       │   ├── Downloading/           # Téléchargement vidéo/scraping
-│       │   └── llm/                   # Client Ollama
-│       └── Utils/                     # Config, extraction, formatage
-├── Whisper/
-│   ├── main.py                        # Service Whisper (FastAPI + GPU)
-│   ├── requirements.txt
-│   └── dockerfile.whisper
-├── frontend/
-│   ├── src/app/                       # Pages Next.js
-│   ├── src/components/                # Composants React
-│   ├── package.json
-│   └── dockerfile.frontend
-└── compose.yml                        # Orchestration Docker
-```
-
-## Pipeline de traitement
-
-```
-URL soumise
-    │
-    ├─ TikTok/Instagram ──► yt-dlp ──► Extraction audio (moviepy)
-    │                                        │
-    │                                        ▼
-    │                                   Whisper (GPU)
-    │                                        │
-    │                                        ▼
-    │                                   Transcription
-    │                                        │
-    ├─ Site de recettes ──► recipe_scrapers ──┤
-    │                                        │
-    │                                        ▼
-    │                                  Ollama (LLM)
-    │                                        │
-    │                                        ▼
-    └────────────────────────────── Recette structurée (JSON)
+│   ├── main.py                  # create_app()
+│   ├── routers/                 # API : envoi, boîte de réception, clé
+│   ├── internals/
+│   │   ├── jobs/                # File SQLite et traitement
+│   │   ├── pipeline.py          # D'un lien à une recette
+│   │   ├── core/                # Liens, téléchargement, transcription, LLM
+│   │   └── Utils/obsidian.py    # Mise en forme de la note
+│   └── tests/
+├── Whisper/                     # Service de transcription (GPU)
+└── compose.yml
 ```
 
 ## Configuration GPU
@@ -181,13 +177,3 @@ Ce projet est configuré pour une **NVIDIA GeForce GTX 1060** (Pascal, sm_61) :
 - Le service Whisper gère le chargement/déchargement du modèle pour optimiser l'utilisation VRAM
 
 Pour une GPU plus récente (Ampere, Ada Lovelace...), vous pouvez utiliser une image CUDA 12.x et l'index PyTorch correspondant.
-
-## Stack technique
-
-**Backend** : FastAPI, yt-dlp, moviepy, recipe_scrapers, BeautifulSoup4, requests
-
-**Frontend** : Next.js 15, React 19, TypeScript, Tailwind CSS 4, shadcn/ui, Radix UI, Lucide Icons
-
-**Whisper** : OpenAI Whisper, PyTorch (CUDA 11.8), FastAPI
-
-**Infrastructure** : Docker Compose, NVIDIA Container Toolkit, Ollama

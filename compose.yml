@@ -13,6 +13,9 @@ services:
     environment:
       - OLLAMA_BASE_URL=http://host.docker.internal:11434
       - WHISPER_BASE_URL=http://whisper:9000
+      - DB_PATH=/data/recettes.db
+    volumes:
+      - recipe-data:/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -57,6 +60,8 @@ services:
 
   frontend:
     container_name: Recette-frontend
+    # Maquette pour l'instant : docker compose --profile frontend up
+    profiles: ["frontend"]
     build:
       context: ./frontend
       dockerfile: dockerfile.frontend
@@ -79,4 +84,5 @@ networks:
     driver: bridge
 
 volumes:
+  recipe-data:
   whisper-cache:
