@@ -1,105 +1,48 @@
 """
 Application FastAPI
+
+Lancement : uvicorn --factory main:create_app
 """
 
 import os
+from contextlib import asynccontextmanager
+from typing import Optional
 
-from fastapi import FastAPI  # type: ignore
-from fastapi.middleware.cors import CORSMiddleware  # type: ignore
-from routers.health import health  # type: ignore
-from routers.recipes import transform_tiktok  # type: ignore
-from routers.web import web_router  # type: ignore
+from fastapi import FastAPI
 
-# ═══════════════════════════════════════════════════════════════════
-# CONFIGURATION
-# ═══════════════════════════════════════════════════════════════════
-
-# Configuration CORS depuis variables d'environnement
-ALLOWED_ORIGINS = os.getenv(
-    "ALLOWED_ORIGINS",
-).split(",")
-
-APP_CONFIG = {
-    "title": os.getenv("APP_CONFIG_TITLE"),
-    "description": os.getenv("APP_CONFIG_DESCRITPION"),
-    "version": os.getenv("APP_CONFIG_VERSION"),
-    "docs_url": "/docs",
-    "openapi_url": "/openapi.json",
-}
-
-CORS_CONFIG = {
-    "allow_origins": ALLOWED_ORIGINS,
-    "allow_credentials": True,
-    "allow_methods": os.getenv("CORS_ALLOW_METHODS"),
-    "allow_headers": ["*"],
-}
-
-ROUTER_CONFIG = [
-    {
-        "router": transform_tiktok,
-        "prefix": "/api",
-        "tags": ["Convertion d'audio à text"],
-    },
-    {"router": health, "prefix": "/api", "tags": ["Health Check"]},
-    {
-        "router": web_router,
-        "prefix": "/api/web",
-        "tags": ["Interface Web"],
-    },
-]
-
-# ═══════════════════════════════════════════════════════════════════
-# INITIALISATION DE L'APPLICATION
-# ═══════════════════════════════════════════════════════════════════
+from internals.jobs.store import JobStore
+from internals.jobs.worker import Worker
+from internals.pipeline import process
+from routers.health import health
+from routers.inbox import inbox
+from routers.recipes import recipes
 
 
-def create_app() -> FastAPI:
-    """
-    Factory function pour créer et configurer l'application FastAPI.
+def create_app(store: Optional[JobStore] = None, start_worker: bool = True) -> FastAPI:
+    api_key = os.getenv("API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("API_KEY doit être définie dans Backend/.env")
+    store = store or JobStore(os.getenv("DB_PATH", "/data/recettes.db"))
 
-    Returns:
-        Application FastAPI configurée
-    """
-    # Créer l'application
-    app = FastAPI(**APP_CONFIG)
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        store.recover()
+        worker = Worker(store, process)
+        if start_worker:
+            worker.start()
+        yield
+        worker.stop()
 
-    # Ajouter les middlewares
-    _setup_middleware(app)
-
-    # Ajouter les routers
-    _setup_routers(app)
-
-    # Ajouter les routes racine
-    _setup_root_routes(app)
-
+    app = FastAPI(
+        title=os.getenv("APP_CONFIG_TITLE", "Recettes"),
+        version=os.getenv("APP_CONFIG_VERSION", "0.2.0"),
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
+    app.state.api_key = api_key
+    app.state.store = store
+    for router in (health, inbox, recipes):
+        app.include_router(router, prefix="/api")
     return app
-
-
-def _setup_middleware(app: FastAPI) -> None:
-    """Configure les middlewares de l'application."""
-    app.add_middleware(CORSMiddleware, **CORS_CONFIG)
-
-
-def _setup_routers(app: FastAPI) -> None:
-    """Configure les routers de l'application."""
-    for config in ROUTER_CONFIG:
-        app.include_router(
-            config["router"], prefix=config["prefix"], tags=config["tags"]
-        )
-
-
-def _setup_root_routes(app: FastAPI) -> None:
-    """Configure les routes racine."""
-
-    @app.get("/", tags=["Root"])
-    async def root():
-        """Endpoint racine de l'API."""
-        return {
-            "message": "Api Speech to text",
-            "version": APP_CONFIG["version"],
-            "status": "✅ Opérationnel",
-        }
-
-
-# Créer l'instance de l'application
-app = create_app()

@@ -1,4 +1,7 @@
 """
+ATTENTION : routeur débranché. Il dépend de l'ancien pipeline (supprimé) et devra
+être réécrit sur JobStore avec la future interface web.
+
 Router pour l'interface web TikTok/Instagram to Recipe.
 Gestion des requêtes multiples avec UID unique par session.
 """
