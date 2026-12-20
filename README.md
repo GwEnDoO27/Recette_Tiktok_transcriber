@@ -20,8 +20,8 @@ iPhone : automatisation « À l'ouverture d'Obsidian » ─► coffre iCloud
 
 | Service  | Techno                     | Port         | Rôle                                   |
 |----------|----------------------------|--------------|----------------------------------------|
-| Backend  | FastAPI (Python 3.12)      | 60801        | API, file d'attente, téléchargement    |
-| Whisper  | OpenAI Whisper + CUDA 11.8 | 9000 interne | Transcription audio (GPU)              |
+| Backend  | FastAPI (Python 3.12)      | 60801 local  | API, file d'attente, téléchargement    |
+| Whisper  | OpenAI Whisper + CUDA 11.8 | 9000 local   | Transcription audio (GPU)              |
 | Ollama   | gemma3 (configurable)      | 11434 (hôte) | Extraction structurée de la recette    |
 | Frontend | Next.js                    | 60802        | Maquette, non démarrée par défaut      |
 
@@ -77,6 +77,10 @@ Après une mise à jour de TikTok ou d'Instagram, si les téléchargements écho
 ```bash
 docker compose build --no-cache backend && docker compose up -d backend
 ```
+
+### Réseau
+
+Backend et Whisper utilisent le réseau de l'hôte et n'écoutent que sur `127.0.0.1`, comme Ollama. Rien n'est donc joignable de l'extérieur sans un reverse proxy HTTPS (nginx, par exemple) qui transmet vers `http://localhost:60801`.
 
 ## Configurer l'iPhone
 
