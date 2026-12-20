@@ -64,3 +64,12 @@ def test_stem(title, stem):
 
 def test_stem_length():
     assert len(file_stem("a" * 300)) == 100
+
+
+def test_steps_already_numbered_by_the_source():
+    r = Recipe(
+        title="x",
+        ingredients=[Ingredient(name="sel", quantity="")],
+        steps=["1. Couper", "2) Cuire", "1.5 l d'eau à bouillir", "3 oeufs à battre"],
+    )
+    assert r.steps == ["Couper", "Cuire", "1.5 l d'eau à bouillir", "3 oeufs à battre"]

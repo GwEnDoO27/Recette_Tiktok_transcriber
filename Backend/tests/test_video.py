@@ -138,3 +138,37 @@ def test_whisper_error_status(tools, tmp_path, monkeypatch):
     monkeypatch.setattr(whisper_client.requests, "post", lambda *a, **k: Broken())
     with pytest.raises(TransientError):
         stt.speak_to_text("/w/v.mp4", str(tmp_path))
+
+
+# --- vrai yt-dlp, sans réseau ---
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.tiktok.com/@chef",
+        "https://www.tiktok.com/@chef/live",
+        "https://www.instagram.com/chef/",
+        "https://www.instagram.com/stories/chef/1/",
+    ],
+)
+def test_profile_or_live_is_refused_without_download(url, tmp_path, monkeypatch):
+    def no_network(*a, **k):
+        pytest.fail("appel réseau")
+
+    monkeypatch.setattr(yt_dlp.YoutubeDL, "urlopen", no_network)
+    with pytest.raises(RecipeError, match="Partage la vidéo elle-même"):
+        video.fetch_video(parse_link(url), str(tmp_path))
+
+
+@pytest.mark.parametrize("url", ["https://www.tiktok.com/@chef/video/1234567890123456789", REEL])
+def test_network_outage_is_transient(url, tmp_path, monkeypatch):
+    from yt_dlp.networking.exceptions import TransportError
+
+    def down(*a, **k):
+        raise TransportError("connexion refusée")
+
+    monkeypatch.setattr(yt_dlp.YoutubeDL, "urlopen", down)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    with pytest.raises(TransientError):
+        video.fetch_video(parse_link(url), str(tmp_path))

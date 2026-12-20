@@ -15,7 +15,7 @@ POLL_SECONDS = 1
 
 
 class Worker:
-    def __init__(self, store: JobStore, process: Process, retry_delay: float = 30):
+    def __init__(self, store: JobStore, process: Process, retry_delay: float = 60):
         self._store = store
         self._process = process
         self._retry_delay = retry_delay

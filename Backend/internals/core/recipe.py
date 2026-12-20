@@ -1,5 +1,6 @@
 """Modèle d'une recette et erreurs du traitement."""
 
+import re
 from typing import List, Optional
 
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -58,7 +59,9 @@ class Recipe(BaseModel):
     @field_validator("steps")
     @classmethod
     def _steps(cls, value: List[str]) -> List[str]:
-        value = [step.strip() for step in value if step.strip()]
+        # La note numérote déjà les étapes.
+        value = [re.sub(r"^\d+[.)]\s+", "", step.strip()) for step in value]
+        value = [step for step in value if step]
         if not value:
             raise ValueError("aucune étape")
         return value

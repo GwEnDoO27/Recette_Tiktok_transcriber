@@ -26,7 +26,9 @@ def _check_public(url: str) -> None:
     try:
         port = parts.port or (443 if parts.scheme == "https" else 80)
         infos = socket.getaddrinfo(parts.hostname, port, type=socket.SOCK_STREAM)
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        if isinstance(e, socket.gaierror) and e.errno == socket.EAI_AGAIN:
+            raise TransientError("Le site ne répond pas.")
         raise RecipeError("Site introuvable.")
     for info in infos:
         ip = ipaddress.ip_address(info[4][0].split("%")[0])

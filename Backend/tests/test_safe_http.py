@@ -104,3 +104,18 @@ def test_site_errors(web, monkeypatch):
     monkeypatch.setattr(safe_http.requests, "get", down)
     with pytest.raises(TransientError):
         fetch_public("https://site.fr/a")
+
+
+def test_dns_outage_is_transient_but_unknown_site_is_final(monkeypatch):
+    def fail(code):
+        def resolve(*a, **k):
+            raise socket.gaierror(code, "dns")
+
+        monkeypatch.setattr(safe_http.socket, "getaddrinfo", resolve)
+
+    fail(socket.EAI_AGAIN)
+    with pytest.raises(TransientError):
+        fetch_public("https://site.fr/a")
+    fail(socket.EAI_NONAME)
+    with pytest.raises(RecipeError, match="introuvable"):
+        fetch_public("https://site.fr/a")

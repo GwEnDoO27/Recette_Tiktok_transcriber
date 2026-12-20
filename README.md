@@ -28,7 +28,7 @@ iPhone : automatisation « À l'ouverture d'Obsidian » ─► coffre iCloud
 - Une recette acceptée survit aux redémarrages et reste disponible jusqu'à son acquittement.
 - Un lien déjà traité est renvoyé sans nouveau traitement. Un échec renvoyé est retenté.
 - La description de la vidéo est utilisée en plus de l'audio, ou seule si la vidéo est muette.
-- Une quantité, une durée ou un nombre de portions absents ne sont pas inventés.
+- Les durées et portions dont les chiffres n'apparaissent pas dans la vidéo sont retirées. Les quantités, elles, dépendent du LLM : à relire avant de cuisiner.
 
 ## Prérequis
 
@@ -90,7 +90,8 @@ Remplacer `https://ADRESSE` par l'adresse HTTPS du backend (port 60801), et `CLE
 
 1. Créer un dossier `Recettes` dans le coffre Obsidian.
 2. Nouveau raccourci : **Texte** (`# Test`) → **Définir le nom** (`Test.md`) → **Enregistrer le fichier**, « Demander où enregistrer » désactivé, dossier `Recettes` du coffre, remplacement désactivé.
-3. Le lancer deux fois : la note doit apparaître dans Obsidian, et le second lancement ne doit pas l'écraser.
+3. Le lancer : la note doit apparaître dans Obsidian.
+4. Ajouter au début **Obtenir le fichier du dossier** (dossier `Recettes`, chemin `Test.md`, « Erreur si introuvable » désactivé) et **Afficher le résultat**. Relancer : le fichier doit être trouvé.
 
 Si le dossier du coffre n'est pas sélectionnable, voir « Solution de repli » ci-dessous.
 
@@ -112,11 +113,13 @@ Si le dossier du coffre n'est pas sélectionnable, voir « Solution de repli » 
    2. **Si** `kind` est `recipe` :
       - lire `markdown` et le placer dans une action **Texte** ;
       - **Définir le nom** avec la valeur `filename` ;
-      - **Enregistrer le fichier** dans le dossier `Recettes`, sans demander et sans remplacer.
+      - **Obtenir le fichier du dossier** : dossier `Recettes`, chemin = valeur `filename`, « Erreur si introuvable » désactivé ;
+      - **Si** le résultat **n'a aucune valeur** : **Enregistrer le fichier** dans le dossier `Recettes`, sans demander ;
+      - **Sinon** : **Afficher la notification** « Déjà dans le coffre » avec la valeur `title`.
    3. **Sinon** : **Afficher la notification** avec la valeur `message`.
    4. Lire `id`, puis **Obtenir le contenu de l'URL** : `https://ADRESSE/api/inbox/ID/ack`, méthode `POST`, même en-tête.
 
-L'acquittement vient en dernier : si le raccourci est coupé, la recette sera proposée de nouveau.
+L'acquittement vient en dernier : si le raccourci est coupé, la recette sera proposée de nouveau. La vérification du fichier évite alors d'écraser tes modifications, ou de bloquer la file sur une erreur.
 
 ### 3. Automatisation
 

@@ -49,3 +49,24 @@ def test_unknown_site_with_structured_data(monkeypatch):
 def test_page_without_recipe(monkeypatch):
     with pytest.raises(RecipeError, match="Aucune recette trouvée sur cette page."):
         page(monkeypatch, "<html><h1>Accueil</h1><p>Bienvenue</p></html>")
+
+ING = "<h1>Tarte</h1><ul class='ingredients'><li>200 g farine</li><li>2 oeufs</li></ul>"
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<div class='step'>Couper les pommes</div><div class='step'>Étaler la pâte</div><div class='step'>Cuire au four</div>",
+        "<div class='steps'><div class='step'>Couper les pommes</div><div class='step'>Étaler la pâte</div><div class='step'>Cuire au four</div></div>",
+        "<div class='preparation'><p>Couper les pommes</p><p>Étaler la pâte</p><p>Cuire au four</p></div>",
+        "<div class='preparation-time'>Préparation 10 min</div><div class='preparation'><ol><li>Couper les pommes</li><li>Étaler la pâte</li><li>Cuire au four</li></ol></div>",
+    ],
+)
+def test_every_step_block_is_kept(monkeypatch, html):
+    assert page(monkeypatch, ING + html).steps == ["Couper les pommes", "Étaler la pâte", "Cuire au four"]
+
+
+@pytest.mark.parametrize("name", ["recipe", "recipe-steps"])
+def test_ingredients_are_never_taken_for_steps(monkeypatch, name):
+    with pytest.raises(RecipeError):
+        page(monkeypatch, f"<div class='{name}'>{ING}Mélanger le tout puis cuire longuement au four.</div>")

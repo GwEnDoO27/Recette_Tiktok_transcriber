@@ -31,6 +31,7 @@ def test_times_and_servings_must_come_from_the_video(value, source, kept):
         ("Cuire à 350°C 50 min", "bake at 350", "Cuire à 350°F 50 min"),
         ("Cuire à 350 °C", "bake at 350 degrees", "Cuire à 350°F"),
         ("Cuire à 180°C", "180 degrés", "Cuire à 180°C"),
+        ("Cuire à 450°C", "four à pizza à 450 degrés", "Cuire à 450°C"),
         ("Cuire à 400°C", "au four à pizza à 400°C", "Cuire à 400°C"),
     ],
 )

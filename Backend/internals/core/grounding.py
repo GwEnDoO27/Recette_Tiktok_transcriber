@@ -26,7 +26,8 @@ def _numbers(text: str) -> Set[int]:
 def ground(recipe: Recipe, source: str) -> Recipe:
     """Retire les durées et portions absentes de la source, corrige les °F."""
     known = _numbers(source)
-    celsius_in_source = re.search(r"°\s*c\b|celsius", source, re.IGNORECASE)
+    # "degrés" en français désigne des °C ; "degrees" en anglais, non.
+    celsius_in_source = re.search(r"°\s*c\b|celsius|degr[ée]s?\b", source, re.IGNORECASE)
 
     def check(value: Optional[str]) -> Optional[str]:
         if value is None:

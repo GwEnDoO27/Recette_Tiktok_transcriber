@@ -23,6 +23,35 @@ def _minutes(read: Callable[[], Any]) -> Optional[str]:
     return f"{value} min" if value else None
 
 
+def _is_step_class(name: Optional[str]) -> bool:
+    name = (name or "").lower()
+    return any(k in name for k in ("instruction", "preparation", "etape", "step")) and not any(
+        k in name for k in ("time", "temps", "title", "titre", "number", "ingr")
+    )
+
+
+def _outermost(elements: list) -> list:
+    """Écarte les éléments contenus dans un autre, pour ne pas lire deux fois."""
+    ids = {id(element) for element in elements}
+    return [e for e in elements if not any(id(parent) in ids for parent in e.parents)]
+
+
+def _step_texts(element: Any) -> List[str]:
+    """Découpe un bloc d'instructions en étapes."""
+    for parts in (
+        element.find_all("li"),
+        element.find_all("div", class_=_is_step_class),
+        element.find_all("p"),
+    ):
+        if parts:
+            element_parts = _outermost(parts)
+            break
+    else:
+        element_parts = [element]
+    texts = [part.get_text(" ", strip=True) for part in element_parts]
+    return [text for text in texts if text]
+
+
 class RecipbyWebsite:
     @staticmethod
     def _fallback_parser(html: str, url: str) -> Dict:
@@ -84,64 +113,25 @@ class RecipbyWebsite:
                     if ingredients:
                         break
 
-        # Extraire les instructions
+        # Extraire les instructions, de la structure la plus précise à la plus vague
         instructions: List[str] = []
+        for selector in (
+            {'name': 'li', 'class_': re.compile('bu_cuisine_recette_prepa')},  # journaldesfemmes.fr
+            {'attrs': {'itemprop': 'recipeInstructions'}},
+            {'name': ['div', 'ol', 'ul'], 'class_': _is_step_class},
+        ):
+            instructions = [
+                # "1 Préparation..." -> "Préparation..."
+                re.sub(r'^\d+\s*(?=[A-ZÀ-Ý])', '', text)
+                for element in _outermost(soup.find_all(**selector))
+                for text in _step_texts(element)
+            ]
+            if instructions:
+                break
 
-        # Stratégies de recherche des instructions
-        instruction_patterns = [
-            # Journaldesfemmes.fr - structure spécifique
-            ('li', {'class': lambda x: x and 'bu_cuisine_recette_prepa' in str(x)}),
-            # Balises avec classes spécifiques aux recettes
-            ('div', {'class': lambda x: x and any(keyword in str(x).lower() for keyword in ['instruction', 'preparation', 'etape', 'step'])}),
-            ('ol', {'class': lambda x: x and any(keyword in str(x).lower() for keyword in ['instruction', 'preparation', 'etape', 'step'])}),
-            ('ul', {'class': lambda x: x and any(keyword in str(x).lower() for keyword in ['instruction', 'preparation', 'etape', 'step'])}),
-            # Balises itemprop schema.org
-            ('div', {'itemprop': 'recipeInstructions'}),
-            ('ol', {'itemprop': 'recipeInstructions'}),
-            # Recherche plus large
-            ('div', {'class': lambda x: x and 'recipe' in str(x).lower()}),
-        ]
-
-        for tag, attrs in instruction_patterns:
-            # Pour les <li> spécifiques (comme journaldesfemmes), on cherche tous les éléments
-            if tag == 'li':
-                elements = soup.find_all(tag, attrs)
-                if elements:
-                    steps = []
-                    for elem in elements:
-                        text = elem.get_text(' ', strip=True)
-                        # Enlever le numéro d'étape au début (ex: "1 Préparation..." -> "Préparation...")
-                        text = re.sub(r'^\d+\s*(?=[A-ZÀ-Ý])', '', text)
-                        steps.append(text)
-                    if steps:
-                        instructions = steps
-                        break
-            else:
-                element = soup.find(tag, attrs)
-                if element:
-                    # Si c'est une liste (ol/ul), extraire les items
-                    if tag in ['ol', 'ul']:
-                        steps = element.find_all('li')
-                        if steps:
-                            instructions = [step.get_text(' ', strip=True) for step in steps]
-                            break
-                    else:
-                        # Rechercher des listes à l'intérieur de la div
-                        lists = element.find_all(['ol', 'ul'])
-                        if lists:
-                            all_steps = []
-                            for lst in lists:
-                                steps = lst.find_all('li')
-                                all_steps.extend([step.get_text(' ', strip=True) for step in steps])
-                            if all_steps:
-                                instructions = all_steps
-                                break
-                        else:
-                            # Sinon prendre tout le texte
-                            text = element.get_text(' ', strip=True)
-                            if len(text) > 50:  # Au moins 50 caractères pour être valide
-                                instructions = [text]
-                                break
+        # Mieux vaut un échec qu'une note où les ingrédients servent d'étapes.
+        if set(instructions) & set(ingredients):
+            instructions = []
 
         return {"title": title, "steps": instructions, "ingredients": ingredients}
 

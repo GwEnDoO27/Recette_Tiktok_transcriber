@@ -91,3 +91,43 @@ def test_ack_does_not_touch_running_job(s):
 def test_jobs_survive_reopening(s, tmp_path):
     j = s.submit("l", "k")
     assert JobStore(str(tmp_path / "t.db")).claim_next().id == j.id
+
+
+def test_interruption_does_not_use_up_the_retry(s):
+    j = s.submit("l", "k")
+    s.claim_next()
+    s.recover()
+    s.claim_next()
+    s.retry(j.id, "Whisper démarre")
+    assert s.get(j.id).status == "queued"
+    s.claim_next()
+    s.retry(j.id, "Whisper démarre")
+    assert s.get(j.id).status == "failed"
+
+
+def test_resend_resets_interruptions(s):
+    j = s.submit("l", "k")
+    for _ in range(2):
+        s.claim_next()
+        s.recover()
+    s.submit("l", "k")
+    s.claim_next()
+    s.recover()
+    assert s.get(j.id).status == "queued"
+
+
+def test_opens_database_of_first_version(tmp_path):
+    import sqlite3
+
+    from internals.jobs import store as module
+
+    path = str(tmp_path / "old.db")
+    db = sqlite3.connect(path)
+    db.execute("\n".join(l for l in module._SCHEMA.splitlines() if "interruptions" not in l))
+    db.execute("INSERT INTO jobs (id, link, key) VALUES ('1', 'l', 'k')")
+    db.commit()
+    db.close()
+    store = JobStore(path)
+    store.claim_next()
+    store.recover()
+    assert store.get("1").status == "queued"

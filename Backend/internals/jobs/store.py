@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     status TEXT NOT NULL DEFAULT 'queued',
     step TEXT NOT NULL DEFAULT 'En attente...',
     attempts INTEGER NOT NULL DEFAULT 0,
+    interruptions INTEGER NOT NULL DEFAULT 0,
     title TEXT,
     filename TEXT,
     filename_key TEXT UNIQUE,
@@ -55,6 +56,11 @@ class JobStore:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with self._transaction() as db:
             db.execute(_SCHEMA)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}
+            if "interruptions" not in columns:
+                db.execute(
+                    "ALTER TABLE jobs ADD COLUMN interruptions INTEGER NOT NULL DEFAULT 0"
+                )
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
@@ -94,7 +100,7 @@ class JobStore:
                 else:
                     db.execute(
                         "UPDATE jobs SET status = 'queued', step = 'En attente...',"
-                        " attempts = 0, error = NULL WHERE id = ?",
+                        " attempts = 0, interruptions = 0, error = NULL WHERE id = ?",
                         (job.id,),
                     )
             return self._find(db, "key", key)
@@ -162,11 +168,16 @@ class JobStore:
             )
 
     def recover(self) -> None:
-        """À appeler au démarrage : reprend les jobs coupés par un arrêt."""
+        """À appeler au démarrage : reprend les jobs coupés par un arrêt.
+
+        Un arrêt ne compte pas comme une tentative, mais un job qui fait tomber
+        le serveur deux fois est abandonné.
+        """
         with self._transaction() as db:
             db.execute(
                 "UPDATE jobs SET error = 'Traitement interrompu à plusieurs reprises.',"
-                " status = CASE WHEN attempts < ? THEN 'queued' ELSE 'failed' END"
+                " attempts = attempts - 1, interruptions = interruptions + 1,"
+                " status = CASE WHEN interruptions + 1 < ? THEN 'queued' ELSE 'failed' END"
                 " WHERE status = 'processing'",
                 (MAX_ATTEMPTS,),
             )
