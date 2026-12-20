@@ -14,14 +14,12 @@ RUN apt-get update && apt-get install -y \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Deps applicatives (copier avant PyTorch pour utiliser le cache)
-COPY requirements.txt .
-
 # PyTorch cu118 (couche separee, change rarement)
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu118
 
-# Installer les autres deps
+# Deps applicatives (apres PyTorch, pour ne pas le reinstaller a chaque changement)
+COPY requirements.txt .
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install -r requirements.txt
 
