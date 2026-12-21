@@ -76,6 +76,10 @@ DESCRIPTION = """
 DESCRIPTION DE LA VIDÉO (plus fiable que la transcription pour les quantités, à utiliser en priorité):
 """
 
+PAGE = """
+TEXTE DE LA PAGE WEB À ANALYSER:
+"""
+
 TRANSCRIPTION = """
 TRANSCRIPTION À ANALYSER:
 """
@@ -107,8 +111,12 @@ class OllamaClient:
             print(f"Ollama: {e}")
             raise TransientError("Le modèle d'extraction ne répond pas.")
 
-    def extract_recipe(self, transcription: str, description: str, model: str) -> Recipe:
+    def extract_recipe(
+        self, transcription: str, description: str, model: str, page: str = ""
+    ) -> Recipe:
         prompt = PROMPT
+        if page:
+            prompt += PAGE + page[:MAX_TRANSCRIPTION] + "\n"
         if description:
             prompt += DESCRIPTION + description[:MAX_DESCRIPTION] + "\n"
         if transcription:
@@ -119,5 +127,7 @@ class OllamaClient:
             recipe = Recipe.model_validate_json(answer)
         except ValidationError as e:
             print(f"Réponse du LLM refusée: {e}")
+            if page:
+                raise RecipeError("Aucune recette trouvée sur cette page.")
             raise RecipeError("Aucune recette exploitable dans cette vidéo.")
-        return ground(recipe, f"{description}\n{transcription}")
+        return ground(recipe, f"{description}\n{transcription}\n{page}")
