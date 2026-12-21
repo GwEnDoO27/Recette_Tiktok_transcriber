@@ -1,69 +1,36 @@
 import os
-
-from moviepy import VideoFileClip  # type: ignore
+import subprocess
 
 from internals.core.Convertion.whisper_client import WhisperClient
+from internals.core.recipe import RecipeError, TransientError
+
+# Larges : sur un disque saturé, ffmpeg peut mettre longtemps à seulement démarrer.
+PROBE_TIMEOUT = 300
+CONVERT_TIMEOUT = 900
 
 
-def speak_to_text(path: str, model_size: str = "base"):
-    """
-    Transcribe video to text using external Whisper service.
-
-    Args:
-        path (str): Path to video file
-        model_size (str): Kept for backward compatibility (unused,
-            the whisper service controls its own model)
-
-    Returns:
-        str: Transcribed text
-    """
-    whisper_url = os.getenv("WHISPER_BASE_URL", "http://localhost:9000")
-
-    print(f"\n{'=' * 60}")
-    print(f"WHISPER TRANSCRIPTION - via {whisper_url}")
-    print(f"{'=' * 60}\n")
-
-    # Step 1: Extract audio from video
-    audio_path = path.replace(".mp4", ".wav")
-    print("Step 1/3: Extracting audio from video...")
-    video = VideoFileClip(path)
-    duration = video.duration
-    print(f"  ✓ Video duration: {duration:.2f}s")
-    video.audio.write_audiofile(audio_path, logger=None)
-    video.close()
-    print(f"  ✓ Audio extracted: {audio_path}\n")
-
-    # Step 2: Connect to Whisper service
-    print("Step 2/3: Connecting to Whisper service...")
-    client = WhisperClient(base_url=whisper_url)
-    if not client.check_connection():
-        print(f"  ✗ Cannot connect to Whisper at {whisper_url}")
-        _cleanup(audio_path)
-        return ""
-    print("  ✓ Connected successfully\n")
-
-    # Step 3: Transcribe via external service
-    print("Step 3/3: Transcribing audio (this may take a moment)...")
-    text = client.transcribe(audio_path)
-    _cleanup(audio_path)
-
-    if text:
-        print("  ✓ Transcription complete\n")
-        print(f"{'=' * 60}")
-        print("TRANSCRIPTION RESULT:")
-        print(f"{'=' * 60}")
-        print(text)
-        print(f"{'=' * 60}\n")
-        return text
-    else:
-        print("  ✗ Transcription failed\n")
-        return ""
-
-
-def _cleanup(path: str):
+def speak_to_text(path: str, workdir: str) -> str:
+    """Transcrit le son d'une vidéo ; renvoie "" si elle n'a pas de piste audio."""
+    audio_path = os.path.join(workdir, "audio.wav")
     try:
-        if os.path.exists(path):
-            os.remove(path)
-            print("  ✓ Cleaned up temporary file")
-    except OSError as e:
-        print(f"  ! Warning: Could not remove temporary file: {e}")
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "a",
+             "-show_entries", "stream=index", "-of", "csv=p=0", path],
+            check=True, capture_output=True, text=True, timeout=PROBE_TIMEOUT,
+        )
+        if not probe.stdout.strip():
+            return ""
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", path,
+             "-vn", "-ac", "1", "-ar", "16000", audio_path],
+            check=True, capture_output=True, text=True, timeout=CONVERT_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired as e:
+        print(f"ffmpeg: {e}")
+        raise TransientError("Le serveur est surchargé, nouvel essai plus tard.")
+    except subprocess.SubprocessError as e:
+        print(f"ffmpeg: {e}")
+        raise RecipeError("Le son de la vidéo est illisible.")
+
+    base_url = os.getenv("WHISPER_BASE_URL", "http://localhost:9000")
+    return WhisperClient(base_url=base_url).transcribe(audio_path)

@@ -1,23 +1,58 @@
 import re
-from urllib.request import urlopen
-from typing import Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
-from recipe_scrapers import scrape_html
 from bs4 import BeautifulSoup
+from pydantic import ValidationError
+from recipe_scrapers import scrape_html
+
+from internals.core.Downloading.safe_http import fetch_public
+from internals.core.recipe import Ingredient, Recipe, RecipeError
+
+
+def _optional(read: Callable[[], Any]) -> Optional[str]:
+    """recipe-scrapers lève une exception pour chaque champ absent."""
+    try:
+        value = read()
+    except Exception:
+        return None
+    return str(value) if value else None
+
+
+def _minutes(read: Callable[[], Any]) -> Optional[str]:
+    value = _optional(read)
+    return f"{value} min" if value else None
+
+
+def _is_step_class(name: Optional[str]) -> bool:
+    name = (name or "").lower()
+    return any(k in name for k in ("instruction", "preparation", "etape", "step")) and not any(
+        k in name for k in ("time", "temps", "title", "titre", "number", "ingr")
+    )
+
+
+def _outermost(elements: list) -> list:
+    """Écarte les éléments contenus dans un autre, pour ne pas lire deux fois."""
+    ids = {id(element) for element in elements}
+    return [e for e in elements if not any(id(parent) in ids for parent in e.parents)]
+
+
+def _step_texts(element: Any) -> List[str]:
+    """Découpe un bloc d'instructions en étapes."""
+    for parts in (
+        element.find_all("li"),
+        element.find_all("div", class_=_is_step_class),
+        element.find_all("p"),
+    ):
+        if parts:
+            element_parts = _outermost(parts)
+            break
+    else:
+        element_parts = [element]
+    texts = [part.get_text(" ", strip=True) for part in element_parts]
+    return [text for text in texts if text]
+
 
 class RecipbyWebsite:
-    @staticmethod
-    def verify_if_url_is_good(url):
-        tiktok_pattern = r"https?://((?:vm|vt|www)\.)?tiktok\.com/.*"
-        instagram_pattern = (
-            r"https?://(www\.)?instagram\.com/(p|reel|reels|tv)/[\w-]+/?"
-        )
-
-        if re.match(instagram_pattern, url) or re.match(tiktok_pattern, url):
-            return False
-        else:
-            return True
-
     @staticmethod
     def _fallback_parser(html: str, url: str) -> Dict:
         """
@@ -46,8 +81,8 @@ class RecipbyWebsite:
                     break
             else:
                 element = soup.find(tag, attrs)
-                if element and element.get_text(strip=True):
-                    title = element.get_text(strip=True)
+                if element and element.get_text(' ', strip=True):
+                    title = element.get_text(' ', strip=True)
                     break
 
         # Extraire les ingrédients
@@ -70,7 +105,7 @@ class RecipbyWebsite:
                 items = element.find_all('li', recursive=False)
                 if items:
                     for item in items:
-                        text = item.get_text(strip=True)
+                        text = item.get_text(' ', strip=True)
                         # Nettoyer les espaces multiples
                         text = ' '.join(text.split())
                         if text and len(text) > 2:
@@ -78,83 +113,54 @@ class RecipbyWebsite:
                     if ingredients:
                         break
 
-        # Extraire les instructions
-        instructions = "Instructions non disponibles"
+        # Extraire les instructions, de la structure la plus précise à la plus vague
+        instructions: List[str] = []
+        for selector in (
+            {'name': 'li', 'class_': re.compile('bu_cuisine_recette_prepa')},  # journaldesfemmes.fr
+            {'attrs': {'itemprop': 'recipeInstructions'}},
+            {'name': ['div', 'ol', 'ul'], 'class_': _is_step_class},
+        ):
+            instructions = [
+                # "1 Préparation..." -> "Préparation..."
+                re.sub(r'^\d+\s*(?=[A-ZÀ-Ý])', '', text)
+                for element in _outermost(soup.find_all(**selector))
+                for text in _step_texts(element)
+            ]
+            if instructions:
+                break
 
-        # Stratégies de recherche des instructions
-        instruction_patterns = [
-            # Journaldesfemmes.fr - structure spécifique
-            ('li', {'class': lambda x: x and 'bu_cuisine_recette_prepa' in str(x)}),
-            # Balises avec classes spécifiques aux recettes
-            ('div', {'class': lambda x: x and any(keyword in str(x).lower() for keyword in ['instruction', 'preparation', 'etape', 'step'])}),
-            ('ol', {'class': lambda x: x and any(keyword in str(x).lower() for keyword in ['instruction', 'preparation', 'etape', 'step'])}),
-            ('ul', {'class': lambda x: x and any(keyword in str(x).lower() for keyword in ['instruction', 'preparation', 'etape', 'step'])}),
-            # Balises itemprop schema.org
-            ('div', {'itemprop': 'recipeInstructions'}),
-            ('ol', {'itemprop': 'recipeInstructions'}),
-            # Recherche plus large
-            ('div', {'class': lambda x: x and 'recipe' in str(x).lower()}),
-        ]
+        # Mieux vaut un échec qu'une note où les ingrédients servent d'étapes.
+        if set(instructions) & set(ingredients):
+            instructions = []
 
-        for tag, attrs in instruction_patterns:
-            # Pour les <li> spécifiques (comme journaldesfemmes), on cherche tous les éléments
-            if tag == 'li':
-                elements = soup.find_all(tag, attrs)
-                if elements:
-                    steps = []
-                    for elem in elements:
-                        text = elem.get_text(strip=True)
-                        # Enlever le numéro d'étape au début (ex: "1Préparation..." -> "Préparation...")
-                        text = re.sub(r'^\d+', '', text)
-                        steps.append(text)
-                    if steps:
-                        instructions = '\n'.join([f"{i+1}. {step}" for i, step in enumerate(steps)])
-                        break
-            else:
-                element = soup.find(tag, attrs)
-                if element:
-                    # Si c'est une liste (ol/ul), extraire les items
-                    if tag in ['ol', 'ul']:
-                        steps = element.find_all('li')
-                        if steps:
-                            instructions = '\n'.join([f"{i+1}. {step.get_text(strip=True)}"
-                                                     for i, step in enumerate(steps)])
-                            break
-                    else:
-                        # Rechercher des listes à l'intérieur de la div
-                        lists = element.find_all(['ol', 'ul'])
-                        if lists:
-                            all_steps = []
-                            for lst in lists:
-                                steps = lst.find_all('li')
-                                all_steps.extend([step.get_text(strip=True) for step in steps])
-                            if all_steps:
-                                instructions = '\n'.join([f"{i+1}. {step}"
-                                                         for i, step in enumerate(all_steps)])
-                                break
-                        else:
-                            # Sinon prendre tout le texte
-                            text = element.get_text(strip=True)
-                            if len(text) > 50:  # Au moins 50 caractères pour être valide
-                                instructions = text
-                                break
-
-        return {"title": title, "instruction": instructions, "ingredients": ingredients}
+        return {"title": title, "steps": instructions, "ingredients": ingredients}
 
     @staticmethod
-    def extract_from_website(url):
-        html = urlopen(url).read().decode("utf-8")
+    def _scrape(html: str, url: str) -> Dict:
+        scraper = scrape_html(html, org_url=url, supported_only=False)
+        return {
+            "title": scraper.title(),
+            "ingredients": scraper.ingredients(),
+            "steps": scraper.instructions_list(),
+            "category": _optional(scraper.category),
+            "servings": _optional(scraper.yields),
+            "prep_time": _minutes(scraper.prep_time),
+            "cook_time": _minutes(scraper.cook_time),
+        }
 
-        # Essayer d'abord avec recipe-scrapers
-        try:
-            scraper = scrape_html(html, org_url=url)
-            return {
-                "title": scraper.title(),
-                "instruction": scraper.instructions(),
-                "ingredients": scraper.ingredients()
-            }
-        except Exception as e:
-            # Si recipe-scrapers échoue, utiliser le parser de secours
-            print(f"recipe-scrapers failed for {url}: {str(e)}")
-            print("Using fallback HTML parser...")
-            return RecipbyWebsite._fallback_parser(html, url)
+    @staticmethod
+    def extract_from_website(url: str) -> Recipe:
+        url, html = fetch_public(url)
+        # recipe-scrapers d'abord, puis le parser de secours
+        for read in (RecipbyWebsite._scrape, RecipbyWebsite._fallback_parser):
+            try:
+                data = read(html, url)
+                data["ingredients"] = [
+                    Ingredient(name=text, quantity="") for text in data["ingredients"]
+                ]
+                return Recipe(**data)
+            except ValidationError:
+                print(f"{read.__name__}: recette incomplète pour {url}")
+            except Exception as e:
+                print(f"{read.__name__}: échec pour {url}: {e}")
+        raise RecipeError("Aucune recette trouvée sur cette page.")

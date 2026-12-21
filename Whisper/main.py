@@ -6,6 +6,7 @@ Asks Ollama to unload its model before loading Whisper to free GPU memory.
 
 import gc
 import os
+import shutil
 import tempfile
 import threading
 import time
@@ -24,7 +25,7 @@ _model_lock = threading.Lock()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.model_size = os.getenv("WHISPER_MODEL", "medium")
+    app.state.model_size = os.getenv("WHISPER_MODEL", "turbo")
     app.state.device = "cuda" if torch.cuda.is_available() else "cpu"
     app.state.fp16 = app.state.device == "cuda"
     app.state.ollama_url = os.getenv("OLLAMA_BASE_URL", "http://host.docker.internal:11434")
@@ -111,59 +112,54 @@ def _load_model():
     return model
 
 
-def _unload_model(model):
-    """Unload model and free VRAM."""
-    del model
+def _free_vram():
+    """Return cached VRAM to the GPU. Only works once nothing references the model."""
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
     print(f"  Model unloaded, VRAM freed.")
 
 
+def _run_whisper(path: str, language: str = None) -> dict:
+    """Load, transcribe, unload. The model must not outlive this function."""
+    model = _load_model()
+    return model.transcribe(
+        path,
+        language=language,
+        task="transcribe",
+        verbose=False,
+        fp16=app.state.fp16,
+    )
+
+
+# "def" and not "async def": FastAPI runs it in a thread, so /health keeps answering.
 @app.post("/transcribe")
-async def transcribe(file: UploadFile = File(...), language: str = None):
+def transcribe(file: UploadFile = File(...), language: str = None):
     """
     Transcribe an audio file.
     Cold start: evicts Ollama, loads model, transcribes, then unloads.
     """
     suffix = os.path.splitext(file.filename or "audio.wav")[1] or ".wav"
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+    result, error = None, None
 
-    try:
-        content = await file.read()
-        tmp.write(content)
-        tmp.close()
-
+    with tempfile.NamedTemporaryFile(suffix=suffix) as tmp:
+        shutil.copyfileobj(file.file, tmp)
+        tmp.flush()
         with _model_lock:
-            model = _load_model()
             try:
-                result = model.transcribe(
-                    tmp.name,
-                    language=language,
-                    task="transcribe",
-                    verbose=False,
-                    fp16=app.state.fp16,
-                )
-            finally:
-                _unload_model(model)
+                result = _run_whisper(tmp.name, language)
+            except Exception as e:
+                # Keep the message only: the traceback holds a reference to the model.
+                print(f"  ERROR: {traceback.format_exc()}")
+                error = str(e)
+            _free_vram()
 
-        detected_language = result.get("language", "unknown")
-        text = result["text"].strip()
-
-        return {
-            "text": text,
-            "language": detected_language,
-        }
-
-    except Exception as e:
-        print(f"  ERROR: {traceback.format_exc()}")
-        raise HTTPException(status_code=500, detail=f"Transcription error: {str(e)}")
-
-    finally:
-        try:
-            os.unlink(tmp.name)
-        except OSError:
-            pass
+    if result is None:
+        raise HTTPException(status_code=500, detail=f"Transcription error: {error}")
+    return {
+        "text": result["text"].strip(),
+        "language": result.get("language", "unknown"),
+    }
 
 
 @app.get("/health")

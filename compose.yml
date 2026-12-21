@@ -4,22 +4,25 @@ services:
     build:
       context: ./Backend
       dockerfile: dockerfile.backend
-    ports:
-      - "60801:8001"
-    networks:
-      - "TST-Net"
+    # Réseau de l'hôte : Ollama n'écoute que sur 127.0.0.1 et le pare-feu bloque
+    # les conteneurs. nginx, sur l'hôte, joint le backend en local.
+    network_mode: host
+    command: uvicorn --factory main:create_app --host 127.0.0.1 --port 60801
     env_file:
       - ./Backend/.env
     environment:
-      - OLLAMA_BASE_URL=http://host.docker.internal:11434
-      - WHISPER_BASE_URL=http://whisper:9000
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - OLLAMA_BASE_URL=http://127.0.0.1:11434
+      - WHISPER_BASE_URL=http://127.0.0.1:9000
+      - DB_PATH=/data/recettes.db
+      - TMPDIR=/data/tmp
+    volumes:
+      # Sur le SSD : le disque dur saturé bloquait les écritures plus d'une minute.
+      - /mnt/nvme/recettes/data:/data
     depends_on:
       whisper:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8001/api/health"]
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:60801/api/health"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -31,17 +34,16 @@ services:
     build:
       context: ./Whisper
       dockerfile: dockerfile.whisper
-    networks:
-      - "TST-Net"
+    network_mode: host
+    command: python3 -m uvicorn main:app --host 127.0.0.1 --port 9000 --timeout-keep-alive 300
     environment:
-      - WHISPER_MODEL=medium
-      - OLLAMA_BASE_URL=http://host.docker.internal:11434
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - WHISPER_MODEL=${WHISPER_MODEL:-turbo}
+      - OLLAMA_BASE_URL=http://127.0.0.1:11434
     volumes:
-      - whisper-cache:/root/.cache/whisper
+      # Sur le SSD : charger le modèle depuis le disque dur prenait plus de 2 minutes.
+      - /mnt/nvme/recettes/whisper-cache:/root/.cache/whisper
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/health"]
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/health"]
       interval: 15s
       timeout: 10s
       retries: 5
@@ -57,6 +59,8 @@ services:
 
   frontend:
     container_name: Recette-frontend
+    # Maquette pour l'instant : docker compose --profile frontend up
+    profiles: ["frontend"]
     build:
       context: ./frontend
       dockerfile: dockerfile.frontend
@@ -78,5 +82,3 @@ networks:
   TST-Net:
     driver: bridge
 
-volumes:
-  whisper-cache:

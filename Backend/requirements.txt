@@ -1,10 +1,9 @@
-yt-dlp
+# Non figé : doit suivre TikTok et Instagram
 yt-dlp[curl-cffi]
-regex
-moviepy
-requests
-uvicorn
-fastapi
-recipe_scrapers
-beautifulsoup4
-lxml
+requests==2.34.2
+uvicorn==0.58.0
+fastapi==0.168.3
+pydantic==2.14.4
+recipe_scrapers==15.14.0
+beautifulsoup4==4.15.0
+lxml==6.2.1

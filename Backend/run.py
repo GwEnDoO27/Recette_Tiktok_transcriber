@@ -1,10 +1,4 @@
-import uvicorn #type: ignore
+import uvicorn
 
 if __name__ == '__main__':
-    uvicorn.run(
-        "Backend.main:app",
-        host='localhost',
-        port=8001,
-        reload=True,
-        log_level='info'
-    )
+    uvicorn.run('main:create_app', factory=True, host='localhost', port=8001, log_level='info')
