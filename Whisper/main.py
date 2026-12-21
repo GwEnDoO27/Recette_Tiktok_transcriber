@@ -25,7 +25,7 @@ _model_lock = threading.Lock()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.model_size = os.getenv("WHISPER_MODEL", "medium")
+    app.state.model_size = os.getenv("WHISPER_MODEL", "turbo")
     app.state.device = "cuda" if torch.cuda.is_available() else "cpu"
     app.state.fp16 = app.state.device == "cuda"
     app.state.ollama_url = os.getenv("OLLAMA_BASE_URL", "http://host.docker.internal:11434")

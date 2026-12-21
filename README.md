@@ -21,7 +21,7 @@ iPhone : automatisation « À l'ouverture d'Obsidian » ─► coffre iCloud
 | Service  | Techno                     | Port         | Rôle                                   |
 |----------|----------------------------|--------------|----------------------------------------|
 | Backend  | FastAPI (Python 3.12)      | 60801 local  | API, file d'attente, téléchargement    |
-| Whisper  | OpenAI Whisper + CUDA 11.8 | 9000 local   | Transcription audio (GPU)              |
+| Whisper  | Whisper turbo + CUDA 11.8  | 9000 local   | Transcription audio (GPU)              |
 | Ollama   | gemma3 (configurable)      | 11434 (hôte) | Extraction structurée de la recette    |
 | Frontend | Next.js                    | 60802        | Maquette, non démarrée par défaut      |
 
@@ -70,7 +70,7 @@ Générer une clé : `openssl rand -hex 32`. Sans `API_KEY`, le backend refuse d
 docker compose up -d --build
 ```
 
-À la première vidéo, Whisper télécharge son modèle (~1,5 Go pour `medium`) : elle prend donc plus de temps.
+À la première vidéo, Whisper télécharge son modèle (~1,6 Go pour `turbo`, le modèle par défaut) dans `/mnt/nvme/recettes/whisper-cache` : elle prend donc plus de temps. Pour un autre modèle : `WHISPER_MODEL=medium docker compose up -d`.
 
 Après une mise à jour de TikTok ou d'Instagram, si les téléchargements échouent, mettre yt-dlp à jour :
 

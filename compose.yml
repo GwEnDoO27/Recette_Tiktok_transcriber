@@ -35,10 +35,11 @@ services:
     network_mode: host
     command: python3 -m uvicorn main:app --host 127.0.0.1 --port 9000 --timeout-keep-alive 300
     environment:
-      - WHISPER_MODEL=medium
+      - WHISPER_MODEL=${WHISPER_MODEL:-turbo}
       - OLLAMA_BASE_URL=http://127.0.0.1:11434
     volumes:
-      - whisper-cache:/root/.cache/whisper
+      # Sur le SSD : charger le modèle depuis le disque dur prenait plus de 2 minutes.
+      - /mnt/nvme/recettes/whisper-cache:/root/.cache/whisper
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/health"]
       interval: 15s
@@ -81,4 +82,3 @@ networks:
 
 volumes:
   recipe-data:
-  whisper-cache:
