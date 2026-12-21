@@ -52,6 +52,24 @@ def _step_texts(element: Any) -> List[str]:
     return [text for text in texts if text]
 
 
+# Ce qui entoure l'article : menus, commentaires, pied de page...
+_NOISE = ["script", "style", "noscript", "nav", "header", "footer", "aside", "form", "iframe", "svg"]
+_NOISE_IDS = re.compile(r"comment|respond|sidebar|share|related|newsletter", re.IGNORECASE)
+
+
+def page_text(html: str) -> str:
+    """Texte principal d'une page, pour une recette écrite en texte libre."""
+    soup = BeautifulSoup(html, "lxml")
+    for tag in soup.find_all(_NOISE):
+        tag.decompose()
+    for tag in soup.find_all(id=_NOISE_IDS) + soup.find_all(class_=_NOISE_IDS):
+        if not tag.decomposed:
+            tag.decompose()
+    main = soup.find("article") or soup.find("main") or soup.body or soup
+    lines = (" ".join(line.split()) for line in main.get_text("\n").splitlines())
+    return "\n".join(line for line in lines if line)
+
+
 class RecipbyWebsite:
     @staticmethod
     def _fallback_parser(html: str, url: str) -> Dict:
@@ -151,6 +169,11 @@ class RecipbyWebsite:
     @staticmethod
     def extract_from_website(url: str) -> Recipe:
         url, html = fetch_public(url)
+        return RecipbyWebsite.parse_recipe(html, url)
+
+    @staticmethod
+    def parse_recipe(html: str, url: str) -> Recipe:
+        """Recette structurée de la page ; RecipeError si la page n'en a pas."""
         # recipe-scrapers d'abord, puis le parser de secours
         for read in (RecipbyWebsite._scrape, RecipbyWebsite._fallback_parser):
             try:

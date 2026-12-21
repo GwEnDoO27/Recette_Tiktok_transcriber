@@ -97,3 +97,14 @@ def test_example_has_no_tip_to_copy():
     from internals.core.llm.whisper_ollama import PROMPT
 
     assert '"tips": []' in PROMPT and "moelleux" not in PROMPT
+
+
+def test_web_page_text(ollama):
+    OllamaClient("http://ollama").extract_recipe("", "", "gemma", page="Sablés : 260 g de farine")
+    assert "TEXTE DE LA PAGE WEB" in ollama.sent["prompt"] and "260 g de farine" in ollama.sent["prompt"]
+
+
+def test_web_page_without_recipe(ollama):
+    ollama.answer = json.dumps({**GOOD, "ingredients": []})
+    with pytest.raises(RecipeError, match="Aucune recette trouvée sur cette page."):
+        OllamaClient("http://ollama").extract_recipe("", "", "gemma", page="Accueil")

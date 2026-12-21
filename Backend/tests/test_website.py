@@ -70,3 +70,21 @@ def test_every_step_block_is_kept(monkeypatch, html):
 def test_ingredients_are_never_taken_for_steps(monkeypatch, name):
     with pytest.raises(RecipeError):
         page(monkeypatch, f"<div class='{name}'>{ING}Mélanger le tout puis cuire longuement au four.</div>")
+
+
+from internals.core.Downloading.Url import page_text
+
+
+def test_page_text_keeps_the_article_only():
+    html = (
+        "<html><head><style>p{}</style><script>var x=1</script></head><body>"
+        "<nav>Accueil Contact</nav><header>Mon blog</header>"
+        "<article><h1>Sablés</h1><p>260 g de farine</p><p>Mélange le beurre</p>"
+        "<div id='comments'>Trop bon !</div><form>Ton commentaire</form></article>"
+        "<aside>Articles récents</aside><footer>© 2016</footer></body></html>"
+    )
+    assert page_text(html) == "Sablés\n260 g de farine\nMélange le beurre"
+
+
+def test_page_text_without_article_uses_the_body():
+    assert page_text("<body><nav>Menu</nav><div><p>Cuire 10 min</p></div></body>") == "Cuire 10 min"
