@@ -3,7 +3,7 @@ import socket
 import pytest
 import requests
 from internals.core.Downloading import safe_http
-from internals.core.Downloading.safe_http import fetch_public
+from internals.core.Downloading.safe_http import fetch_public, final_url
 from internals.core.recipe import RecipeError, TransientError
 
 
@@ -119,3 +119,22 @@ def test_dns_outage_is_transient_but_unknown_site_is_final(monkeypatch):
     fail(socket.EAI_NONAME)
     with pytest.raises(RecipeError, match="introuvable"):
         fetch_public("https://site.fr/a")
+
+
+class Unread(Response):
+    def iter_content(self, size):
+        pytest.fail("le corps de la page a été lu")
+
+
+def test_final_url_follows_redirects_without_reading_pages(web):
+    web.hosts["vm.tiktok.com"] = web.hosts["www.tiktok.com"] = "93.184.216.34"
+    web.pages["https://vm.tiktok.com/A/"] = Unread(301, headers={"Location": "https://www.tiktok.com/@c/video/1"})
+    web.pages["https://www.tiktok.com/@c/video/1"] = Unread(200)
+    assert final_url("https://vm.tiktok.com/A/", timeout=5) == "https://www.tiktok.com/@c/video/1"
+
+
+def test_final_url_refuses_private_hops(web):
+    web.hosts["vm.tiktok.com"] = "93.184.216.34"
+    web.pages["https://vm.tiktok.com/A/"] = Unread(301, headers={"Location": "http://10.0.0.1/"})
+    with pytest.raises(RecipeError):
+        final_url("https://vm.tiktok.com/A/", timeout=5)

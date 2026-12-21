@@ -2,7 +2,7 @@
 
 import ipaddress
 import socket
-from typing import Tuple
+from typing import Any, Callable, Tuple, TypeVar
 from urllib.parse import urljoin, urlsplit
 
 import requests  # type: ignore
@@ -10,6 +10,7 @@ from bs4.dammit import UnicodeDammit
 
 from internals.core.recipe import RecipeError, TransientError
 
+T = TypeVar("T")
 MAX_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 5
 TIMEOUT = 20
@@ -37,13 +38,13 @@ def _check_public(url: str) -> None:
             raise RecipeError("Cette adresse n'est pas autorisée.")
 
 
-def fetch_public(url: str) -> Tuple[str, str]:
-    """Renvoie l'URL finale et le HTML, en vérifiant chaque redirection."""
+def _follow(url: str, timeout: float, read: Callable[[Any], T]) -> Tuple[str, T]:
+    """Suit les redirections en vérifiant chaque adresse, puis lit la page avec read."""
     for _ in range(MAX_REDIRECTS + 1):
         _check_public(url)
         try:
             with requests.get(
-                url, headers=HEADERS, timeout=TIMEOUT, stream=True, allow_redirects=False
+                url, headers=HEADERS, timeout=timeout, stream=True, allow_redirects=False
             ) as response:
                 location = response.headers.get("Location")
                 if 300 <= response.status_code < 400 and location:
@@ -55,12 +56,26 @@ def fetch_public(url: str) -> Tuple[str, str]:
                     raise RecipeError(
                         f"Le site a refusé la page (erreur {response.status_code})."
                     )
-                body = b""
-                for chunk in response.iter_content(65536):
-                    body += chunk
-                    if len(body) > MAX_BYTES:
-                        raise RecipeError("Page trop volumineuse.")
+                return url, read(response)
         except requests.RequestException:
             raise TransientError("Le site ne répond pas.")
-        return url, UnicodeDammit(body, ["utf-8"]).unicode_markup or ""
     raise RecipeError("Trop de redirections.")
+
+
+def _read_body(response: Any) -> str:
+    body = b""
+    for chunk in response.iter_content(65536):
+        body += chunk
+        if len(body) > MAX_BYTES:
+            raise RecipeError("Page trop volumineuse.")
+    return UnicodeDammit(body, ["utf-8"]).unicode_markup or ""
+
+
+def fetch_public(url: str) -> Tuple[str, str]:
+    """Renvoie l'URL finale et le HTML, en vérifiant chaque redirection."""
+    return _follow(url, TIMEOUT, _read_body)
+
+
+def final_url(url: str, timeout: float) -> str:
+    """Adresse finale d'un lien court, sans télécharger la page."""
+    return _follow(url, timeout, lambda response: None)[0]

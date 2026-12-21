@@ -127,3 +127,16 @@ def test_startup_recovers_interrupted_jobs(store, monkeypatch):
     store.claim_next()
     with TestClient(create_app(store, start_worker=False)):
         assert store.get(job.id).status == "queued"
+
+
+def test_two_shares_of_one_video_give_the_same_recipe(api, monkeypatch):
+    from internals.core import links
+
+    target = {
+        "https://vm.tiktok.com/AAA/": "https://www.tiktok.com/@c/video/9",
+        "https://vm.tiktok.com/BBB/": "https://www.tiktok.com/@c/video/9",
+    }
+    monkeypatch.setattr(links, "final_url", lambda url, timeout: target[url])
+    a = api.post("/api/sptotxt", json={"link": "https://vm.tiktok.com/AAA/"}, headers=KEY).json()
+    b = api.post("/api/sptotxt", json={"link": "https://vm.tiktok.com/BBB/"}, headers=KEY).json()
+    assert a["job_id"] == b["job_id"]
