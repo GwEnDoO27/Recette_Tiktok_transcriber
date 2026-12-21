@@ -90,3 +90,10 @@ def test_schema_asks_for_every_field():
     # Sinon le modèle omet en silence la catégorie, les temps et les astuces.
     schema = Recipe.model_json_schema()
     assert set(schema["required"]) == set(schema["properties"])
+
+
+def test_example_has_no_tip_to_copy():
+    # Gemma recopiait l'astuce de l'exemple dans de vraies recettes.
+    from internals.core.llm.whisper_ollama import PROMPT
+
+    assert '"tips": []' in PROMPT and "moelleux" not in PROMPT

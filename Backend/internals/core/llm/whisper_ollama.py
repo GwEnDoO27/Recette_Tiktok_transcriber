@@ -66,8 +66,9 @@ FORMAT DE SORTIE (exemple fictif, n'en reprends aucun contenu):
         "Mélanger la farine et l'œuf",
         "Cuire 12 minutes"
     ],
-    "tips": ["Ne pas trop cuire pour garder un cœur moelleux"]
+    "tips": []
 }
+"tips" ne contient que des conseils dits dans la vidéo, sinon une liste vide.
 "category" est l'une de ces valeurs: Entrée, Plat, Dessert, Boisson, Snack, Accompagnement, Sauce.
 """
 
