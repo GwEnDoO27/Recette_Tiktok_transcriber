@@ -16,7 +16,7 @@ def file_stem(title: str) -> str:
     return stem[:100].rstrip(". ") or "Recette"
 
 
-def _ingredient(ingredient: Ingredient) -> str:
+def ingredient_text(ingredient: Ingredient) -> str:
     if ingredient.quantity is None:
         return f"{_line(ingredient.name)} (quantité non précisée)"
     return _line(f"{ingredient.quantity} {ingredient.name}")
@@ -39,7 +39,7 @@ def render_note(recipe: Recipe, source: str) -> str:
         if value
     ]
     lines += ["tags: [recette]", "---", "## Ingrédients"]
-    lines += [f"- [ ] {_ingredient(i)}" for i in recipe.ingredients]
+    lines += [f"- [ ] {ingredient_text(i)}" for i in recipe.ingredients]
     lines += ["", "## Étapes"]
     lines += [f"{n}. {_line(step)}" for n, step in enumerate(recipe.steps, 1)]
     if recipe.tips:

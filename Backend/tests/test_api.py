@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 from internals.jobs.store import JobStore
+from internals.core.recipe import Ingredient, Recipe
 from main import create_app
 
 KEY = {"X-API-Key": "secret"}
@@ -91,9 +92,22 @@ def test_old_shortcut_routes(api, store):
     assert status(api, id)["status"] == "pending"
     store.claim_next()
     assert status(api, id)["status"] == "processing"
-    store.complete(id, '{"title": "Tarte"}', "Tarte", "Tarte", "# note")
-    expected = {"recipe": {"title": "Tarte"}, "formatted_text": "# note"}
-    assert status(api, id) == {"status": "completed", "result": expected}
+    recipe = Recipe(
+        title="Tarte",
+        category="Dessert",
+        cook_time="30 min",
+        ingredients=[Ingredient(name="pomme", quantity="2"), Ingredient(name="sucre", quantity=None)],
+        steps=["Cuire"],
+    )
+    store.complete(id, recipe.model_dump_json(), "Tarte", "Tarte", "---\nobsidian")
+    result = status(api, id)
+    assert result["status"] == "completed"
+    # Format d'avant, fait pour Apple Notes : pas de Markdown Obsidian.
+    text = result["result"]["formatted_text"]
+    assert text.startswith("📝 Tarte\n") and "---" not in text and "[ ]" not in text
+    assert "  • 2 pomme\n  • sucre (quantité non précisée)\n" in text
+    assert "🔥 Cuisson: 30 min" in text and "  1. Cuire" in text and text.endswith(f"🔗 Lien: {LINK}")
+    assert result["result"]["recipe"]["ingredients"] == ["2 pomme", "sucre (quantité non précisée)"]
     store.ack(id)
     assert status(api, id)["status"] == "completed"
     assert api.get("/api/status/inconnu", headers=KEY).status_code == 404

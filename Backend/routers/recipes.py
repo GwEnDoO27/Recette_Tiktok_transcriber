@@ -1,12 +1,13 @@
 """Envoi d'un lien, et anciennes routes du premier raccourci iPhone."""
 
-import json
-
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from internals.core.links import parse_link
+from internals.core.recipe import Recipe
 from internals.jobs.store import Job
+from internals.Utils.formatter import format_recipe_for_display
+from internals.Utils.obsidian import ingredient_text
 from routers.auth import require_api_key
 
 recipes = APIRouter(dependencies=[Depends(require_api_key)])
@@ -53,7 +54,11 @@ def get_job_status(job_id: str, request: Request):
         return {"status": status, "current_step": job.step}
     if job.recipe_json is None:
         return {"status": "failed", "error": job.error}
+    # Mêmes réponses qu'avant : le raccourci met formatted_text dans Apple Notes.
+    parsed = Recipe.model_validate_json(job.recipe_json)
+    recipe = parsed.model_dump()
+    recipe["ingredients"] = [ingredient_text(i) for i in parsed.ingredients]
     return {
         "status": "completed",
-        "result": {"recipe": json.loads(job.recipe_json), "formatted_text": job.markdown},
+        "result": {"recipe": recipe, "formatted_text": format_recipe_for_display(recipe, job.link)},
     }
