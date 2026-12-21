@@ -172,3 +172,13 @@ def test_network_outage_is_transient(url, tmp_path, monkeypatch):
     monkeypatch.setattr("time.sleep", lambda s: None)
     with pytest.raises(TransientError):
         video.fetch_video(parse_link(url), str(tmp_path))
+
+
+def test_slow_disk_is_transient_not_unreadable(tools, tmp_path, monkeypatch):
+    # Disque saturé : ffprobe dépasse son délai. Ce n'est pas la faute de la vidéo.
+    def slow(command, **kwargs):
+        raise subprocess.TimeoutExpired(command, kwargs.get("timeout"))
+
+    monkeypatch.setattr(stt.subprocess, "run", slow)
+    with pytest.raises(TransientError):
+        stt.speak_to_text("/w/v.mp4", str(tmp_path))

@@ -68,6 +68,8 @@ class JobStore:
         try:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA journal_mode=WAL")
+            # Sûr en WAL, et beaucoup moins d'écritures forcées sur le disque.
+            db.execute("PRAGMA synchronous=NORMAL")
             db.execute("BEGIN IMMEDIATE")
             try:
                 yield db

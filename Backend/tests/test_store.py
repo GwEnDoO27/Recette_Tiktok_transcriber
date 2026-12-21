@@ -131,3 +131,10 @@ def test_opens_database_of_first_version(tmp_path):
     store.claim_next()
     store.recover()
     assert store.get("1").status == "queued"
+
+
+def test_database_syncs_less_often(s):
+    import sqlite3
+
+    with s._transaction() as db:
+        assert db.execute("PRAGMA synchronous").fetchone()[0] == 1  # NORMAL

@@ -14,8 +14,10 @@ services:
       - OLLAMA_BASE_URL=http://127.0.0.1:11434
       - WHISPER_BASE_URL=http://127.0.0.1:9000
       - DB_PATH=/data/recettes.db
+      - TMPDIR=/data/tmp
     volumes:
-      - recipe-data:/data
+      # Sur le SSD : le disque dur saturé bloquait les écritures plus d'une minute.
+      - /mnt/nvme/recettes/data:/data
     depends_on:
       whisper:
         condition: service_healthy
@@ -80,5 +82,3 @@ networks:
   TST-Net:
     driver: bridge
 
-volumes:
-  recipe-data:
