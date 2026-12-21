@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from internals.core.links import parse_link
+from internals.core.links import parse_link, resolve_share
 from internals.core.recipe import Recipe
 from internals.jobs.store import Job
 from internals.Utils.formatter import format_recipe_for_display
@@ -19,7 +19,7 @@ class VideoRequest(BaseModel):
 
 def _submit(request: Request, text: str) -> Job:
     try:
-        link = parse_link(text)
+        link = resolve_share(parse_link(text))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     return request.app.state.store.submit(link.url, link.key)

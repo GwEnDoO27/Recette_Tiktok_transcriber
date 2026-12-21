@@ -5,7 +5,18 @@ from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urlsplit, urlunsplit
 
+from internals.core.Downloading.safe_http import final_url
+from internals.core.recipe import RecipeError, TransientError
+
 Kind = Literal["tiktok", "instagram", "web"]
+
+# Identifiant de la vidéo dans les adresses complètes.
+_VIDEO_ID = {
+    "tiktok": re.compile(r"^(?:/@[^/]+)?/video/(\d+)"),
+    "instagram": re.compile(r"^(?:/[^/]+)?/(?:reels?|p|tv)/([\w-]+)"),
+}
+# Un lien court change à chaque partage : on suit sa redirection.
+RESOLVE_TIMEOUT = 5
 
 _URL = re.compile(r"https?://[^\s<>\"]+", re.IGNORECASE)
 
@@ -44,6 +55,24 @@ def parse_link(text: str) -> Link:
     if kind == "web":
         key = url
     else:
-        # Les paramètres de partage changent à chaque envoi.
-        key = urlunsplit((parts.scheme.lower(), host, parts.path.rstrip("/"), "", ""))
+        video_id = _VIDEO_ID[kind].match(parts.path)
+        if video_id and not parts.path.startswith("/share/"):
+            key = f"{kind}:{video_id.group(1)}"
+        else:
+            # Les paramètres de partage changent à chaque envoi.
+            key = urlunsplit((parts.scheme.lower(), host, parts.path.rstrip("/"), "", ""))
     return Link(url=url, kind=kind, key=key)
+
+
+def resolve_share(link: Link) -> Link:
+    """Remplace un lien court par celui de la vidéo, pour reconnaître un renvoi."""
+    if link.kind == "web" or not link.key.startswith("http"):  # déjà identifiée
+        return link
+    try:
+        resolved = parse_link(final_url(link.url, timeout=RESOLVE_TIMEOUT))
+    except (RecipeError, TransientError, ValueError) as e:
+        print(f"Lien court non résolu ({link.url}): {e}")
+        return link
+    if resolved.kind != link.kind or resolved.key.startswith("http"):
+        return link
+    return resolved
